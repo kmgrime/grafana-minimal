@@ -1,0 +1,107 @@
+# Cluster name
+cluster:
+  name: my-single-node-cluster
+
+# Grafana configuration
+grafana:
+  enabled: true
+  replicaCount: 1
+  service:
+    type: NodePort
+    nodePort: 32000 # access via http://<NODE_IP>:32000
+  persistence:
+    enabled: false
+  adminUser: admin
+  adminPassword: admin
+  ingress:
+    enabled: false
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          url: http://prometheus-operated.monitoring.svc.cluster.local:9090
+          access: proxy
+          isDefault: true
+        - name: Loki
+          type: loki
+          url: http://loki.monitoring.svc.cluster.local:3100
+          access: proxy
+          jsonData:
+            maxLines: 1000
+          secureJsonData:
+            httpHeaderName1: X-Scope-OrgID
+            httpHeaderValue1: foo
+          isDefault: false
+
+# Prometheus configuration
+prometheus:
+  prometheusSpec:
+    replicas: 1
+    retention: 72h
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 200m
+        memory: 512Mi
+
+# Loki configuration (single-node, filesystem storage, 72h retention)
+loki:
+  enabled: true
+  deploymentMode: SingleBinary
+  singleBinary:
+    replicas: 1
+    persistence:
+      enabled: false # memory-only
+  commonConfig:
+    replication_factor: 1
+    storage:
+      filesystem:
+        chunks_directory: /data/loki/chunks
+        rules_directory: /data/loki/rules
+    table_manager:
+      retention_deletes_enabled: true
+      retention_period: 72h
+  useTestSchema: true
+  # This is required by the Helm chart templates
+  storage:
+    bucketNames:
+      chunks: chunks
+      index: index
+      ruler: ruler
+  write:
+    replicas: 0
+  read:
+    replicas: 0
+  backend:
+    replicas: 0
+  ruler:
+    replicas: 0
+
+# Promtail configuration (single-node, ship logs to Loki)
+promtail:
+  enabled: true
+  replicas: 1
+  config:
+    clients:
+      - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+    positions:
+      filename: /tmp/positions.yaml
+    scrape_configs:
+      - job_name: system
+        static_configs:
+          - targets:
+              - localhost
+            labels:
+              job: varlogs
+              __path__: /var/log/*.log
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 100m
+      memory: 256Mi
